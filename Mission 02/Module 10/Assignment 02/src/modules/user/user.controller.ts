@@ -4,6 +4,7 @@ import { userService } from "./user.service";
 const createUser = async (req: Request, res: Response) => {
   try {
     const email = req.body?.email;
+    const role = req.body?.role;
 
     if (typeof email !== "string" || !/^\S+@\S+\.\S+$/.test(email.trim())) {
       res.status(400).json({
@@ -13,9 +14,18 @@ const createUser = async (req: Request, res: Response) => {
       return;
     }
 
+    if (role != null && role !== "attendee" && role !== "organizer") {
+      res.status(400).json({
+        success: false,
+        message: "Role must be attendee or organizer",
+      });
+      return;
+    }
+
     const result = await userService.createUserIntoDB({
       ...req.body,
       email: email.trim().toLowerCase(),
+      role,
     });
 
     res.status(201).json({

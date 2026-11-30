@@ -1,18 +1,18 @@
 import bcrypt from "bcryptjs";
-import { pool } from "../db";
+import { pool } from "../../db";
 import type { TUser } from "./user.interface";
 
 const createUserIntoDB = async (payload: TUser) => {
-  const { name, email, password, age } = payload;
+  const { name, email, password, role } = payload;
 
   const hashPassword = await bcrypt.hash(password, 10);
 
   const result = await pool.query(
     `
-    INSERT INTO users(name, email, password, age)
-    VALUES ($1, $2, $3, $4) RETURNING *
+    INSERT INTO users(name, email, password, role)
+    VALUES ($1, $2, $3, COALESCE($4, 'attendee')) RETURNING *
     `,
-    [name, email, hashPassword, age],
+    [name, email, hashPassword, role ?? null],
   );
 
   delete result.rows[0].password;
@@ -23,6 +23,10 @@ const getAllUserFromDB = async () => {
   const result = await pool.query(`
       SELECT * FROM users;
       `);
+
+  for (const user of result.rows) {
+    delete user.password;
+  }
 
   return result;
 };
@@ -44,7 +48,7 @@ const getSingleUserFromBD = async (id: string) => {
 };
 
 const updateUserFromDB = async (payload: any, id: string) => {
-  const { name, password, age, is_active } = payload;
+  const { name, password, is_active } = payload;
   const hashPassword = password ? await bcrypt.hash(password, 10) : null;
 
   //! Coalesce user করা হয় যদি ডাটা  আপডেট না হয় তাহলে ওই আগের ডাটাই থাকবে
@@ -55,13 +59,12 @@ const updateUserFromDB = async (payload: any, id: string) => {
 
         name = COALESCE($1, name),
         password = COALESCE($2, password),
-        age = COALESCE($3, age),
         is_active = COALESCE($4, is_active),
         updated_at = NOW()
 
         WHERE id=$5 RETURNING *
         `,
-    [name ?? null, hashPassword, age ?? null, is_active ?? null, id],
+    [name ?? null, hashPassword, is_active ?? null, id],
   );
 
   delete result.rows[0].password;
