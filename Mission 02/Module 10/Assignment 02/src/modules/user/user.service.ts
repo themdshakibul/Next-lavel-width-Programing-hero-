@@ -59,10 +59,10 @@ const updateUserFromDB = async (payload: any, id: string) => {
 
         name = COALESCE($1, name),
         password = COALESCE($2, password),
-        is_active = COALESCE($4, is_active),
+        is_active = COALESCE($3, is_active),
         updated_at = NOW()
 
-        WHERE id=$5 RETURNING *
+        WHERE id=$4 RETURNING *
         `,
     [name ?? null, hashPassword, is_active ?? null, id],
   );
