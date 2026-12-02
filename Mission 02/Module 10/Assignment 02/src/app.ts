@@ -4,9 +4,9 @@ import express, {
   type Response,
 } from "express";
 import { eventRoute } from "./modules/event/event.route";
-import { userRoute } from "./modules/user/user.route";
 import { authRoute } from "./modules/auth/auth.route";
 import { bookingRoute } from "./modules/booking/booking.route";
+import { errorHandler } from "./middleware/error.middleware";
 
 const app: Application = express();
 
@@ -14,7 +14,6 @@ app.use(express.json());
 app.use(express.text());
 app.use(express.urlencoded({ extended: true }));
 
-app.use("/api/v1/users", userRoute);
 app.use("/api/v1/events", eventRoute);
 app.use("/api/v1/bookings", bookingRoute);
 app.use("/api/v1/auth", authRoute);
@@ -26,5 +25,7 @@ app.get("/", (req: Request, res: Response) => {
     author: "md shakibul islam",
   });
 });
+
+app.use(errorHandler);
 
 export default app;

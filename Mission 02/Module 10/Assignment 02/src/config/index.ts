@@ -6,9 +6,10 @@ dotenv.config({
 });
 
 const config = {
-  port: process.env.PORT,
-  connecting_string: process.env.DATABASE_URL as string,
-  accessToken: process.env.BETTER_AUTH_TOKEN as string,
+  port: process.env.PORT || "3000",
+  connectingString: process.env.DATABASE_URL || "",
+  jwtSecret: process.env.JWT_SECRET || "",
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN || "7d",
 };
 
 export default config;

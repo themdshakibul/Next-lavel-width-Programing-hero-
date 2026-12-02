@@ -1,28 +1,16 @@
 import { pool } from "../../db";
+import { AppError } from "../../utils/app-error";
 import type { TEventCreate, TEventUpdate } from "./event.interface";
 
-export class EventServiceError extends Error {
-  constructor(
-    public statusCode: 400 | 403 | 404,
-    message: string,
-  ) {
-    super(message);
-    this.name = "EventServiceError";
-  }
-}
+type TEventActor = {
+  id: number;
+  role: "attendee" | "organizer";
+};
 
-const createEventIntoDB = async (payload: TEventCreate) => {
-  const {
-    title,
-    description,
-    category,
-    date,
-    location,
-    total_seats,
-    price,
-    organizer_id,
-  } = payload;
-
+const createEventIntoDB = async (
+  payload: TEventCreate,
+  organizerId: number,
+) => {
   const result = await pool.query(
     `
       INSERT INTO events (
@@ -40,18 +28,18 @@ const createEventIntoDB = async (payload: TEventCreate) => {
       RETURNING *
     `,
     [
-      title,
-      description,
-      category,
-      date,
-      location,
-      total_seats,
-      price,
-      organizer_id,
+      payload.title,
+      payload.description,
+      payload.category,
+      payload.date,
+      payload.location,
+      payload.total_seats,
+      payload.price,
+      organizerId,
     ],
   );
 
-  return result;
+  return result.rows[0];
 };
 
 const getAllEventsFromDB = async (search?: string) => {
@@ -66,12 +54,38 @@ const getAllEventsFromDB = async (search?: string) => {
     [search?.trim() || null],
   );
 
-  return result;
+  return result.rows;
+};
+
+const getSingleEventFromDB = async (eventId: number) => {
+  const result = await pool.query(
+    `
+      SELECT
+        e.*,
+        json_build_object(
+          'id', u.id,
+          'name', u.name,
+          'email', u.email
+        ) AS organizer
+      FROM events e
+      JOIN users u ON u.id = e.organizer_id
+      WHERE e.id = $1
+    `,
+    [eventId],
+  );
+
+  return result.rows[0];
+};
+
+const assertEventOwner = (event: { organizer_id: number }, actor: TEventActor) => {
+  if (actor.role !== "organizer" || event.organizer_id !== actor.id) {
+    throw new AppError(403, "You are not the organizer of this event");
+  }
 };
 
 const updateEventInDB = async (
   eventId: number,
-  organizerId: number,
+  actor: TEventActor,
   payload: TEventUpdate,
 ) => {
   const client = await pool.connect();
@@ -83,14 +97,13 @@ const updateEventInDB = async (
       `SELECT id, organizer_id FROM events WHERE id = $1 FOR UPDATE`,
       [eventId],
     );
+    const event = eventResult.rows[0];
 
-    if (eventResult.rowCount === 0) {
-      throw new EventServiceError(404, "Event not found");
+    if (!event) {
+      throw new AppError(404, "Event not found");
     }
 
-    if (eventResult.rows[0].organizer_id !== organizerId) {
-      throw new EventServiceError(403, "You are not the organizer of this event");
-    }
+    assertEventOwner(event, actor);
 
     const fields: Array<keyof TEventUpdate> = [
       "title",
@@ -107,7 +120,9 @@ const updateEventInDB = async (
     for (const field of fields) {
       if (Object.prototype.hasOwnProperty.call(payload, field)) {
         values.push(payload[field]);
-        assignments.push(`${field === "date" ? '"date"' : field} = $${values.length}`);
+        assignments.push(
+          `${field === "date" ? '"date"' : field} = $${values.length}`,
+        );
       }
     }
 
@@ -126,16 +141,14 @@ const updateEventInDB = async (
         throw new Error("Failed to count confirmed tickets");
       }
 
-      const sold = soldRow.sold;
-
-      if (payload.total_seats < sold) {
-        throw new EventServiceError(
+      if (payload.total_seats < soldRow.sold) {
+        throw new AppError(
           400,
           "Total seats cannot be lower than the number of confirmed tickets sold",
         );
       }
 
-      values.push(payload.total_seats - sold);
+      values.push(payload.total_seats - soldRow.sold);
       assignments.push(`available_seats = $${values.length}`);
     }
 
@@ -160,7 +173,7 @@ const updateEventInDB = async (
   }
 };
 
-const deleteEventFromDB = async (eventId: number, organizerId: number) => {
+const deleteEventFromDB = async (eventId: number, actor: TEventActor) => {
   const client = await pool.connect();
 
   try {
@@ -170,14 +183,13 @@ const deleteEventFromDB = async (eventId: number, organizerId: number) => {
       `SELECT id, organizer_id FROM events WHERE id = $1 FOR UPDATE`,
       [eventId],
     );
+    const event = eventResult.rows[0];
 
-    if (eventResult.rowCount === 0) {
-      throw new EventServiceError(404, "Event not found");
+    if (!event) {
+      throw new AppError(404, "Event not found");
     }
 
-    if (eventResult.rows[0].organizer_id !== organizerId) {
-      throw new EventServiceError(403, "You are not the organizer of this event");
-    }
+    assertEventOwner(event, actor);
 
     const bookingResult = await client.query<{
       has_confirmed_bookings: boolean;
@@ -198,15 +210,11 @@ const deleteEventFromDB = async (eventId: number, organizerId: number) => {
     }
 
     if (bookingRow.has_confirmed_bookings) {
-      throw new EventServiceError(
-        400,
-        "Events with confirmed bookings cannot be deleted",
-      );
+      throw new AppError(400, "Events with confirmed bookings cannot be deleted");
     }
 
     await client.query(`DELETE FROM bookings WHERE event_id = $1`, [eventId]);
     await client.query(`DELETE FROM events WHERE id = $1`, [eventId]);
-
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK");
@@ -219,6 +227,7 @@ const deleteEventFromDB = async (eventId: number, organizerId: number) => {
 export const eventService = {
   createEventIntoDB,
   getAllEventsFromDB,
+  getSingleEventFromDB,
   updateEventInDB,
   deleteEventFromDB,
 };
