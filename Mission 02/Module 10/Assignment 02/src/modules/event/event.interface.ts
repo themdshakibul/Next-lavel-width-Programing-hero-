@@ -8,3 +8,10 @@ export interface TEventCreate {
   price: number;
   organizer_id: number;
 }
+
+export type TEventUpdate = Partial<
+  Pick<
+    TEventCreate,
+    "title" | "description" | "category" | "date" | "location" | "total_seats" | "price"
+  >
+>;

@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { eventService } from "./event.service";
+import { EventUpdateError, eventService } from "./event.service";
 
 const createEvent = async (req: Request, res: Response) => {
   try {
@@ -96,7 +96,121 @@ const getAllEvents = async (req: Request, res: Response) => {
   }
 };
 
+const updateEvent = async (req: Request, res: Response) => {
+  const eventId = Number(req.params.id);
+  const payload = req.body;
+
+  if (
+    !Number.isInteger(eventId) ||
+    eventId <= 0 ||
+    payload === null ||
+    typeof payload !== "object" ||
+    Array.isArray(payload)
+  ) {
+    res.status(400).json({
+      success: false,
+      message: "Please provide valid event details",
+    });
+    return;
+  }
+
+  const allowedFields = new Set([
+    "title",
+    "description",
+    "category",
+    "date",
+    "location",
+    "total_seats",
+    "price",
+  ]);
+  const fields = Object.keys(payload);
+
+  if (fields.length === 0 || fields.some((field) => !allowedFields.has(field))) {
+    res.status(400).json({
+      success: false,
+      message: "Provide at least one valid event field to update",
+    });
+    return;
+  }
+
+  const {
+    title,
+    description,
+    category,
+    date,
+    location,
+    total_seats,
+    price,
+  } = payload;
+
+  if (
+    (Object.prototype.hasOwnProperty.call(payload, "title") &&
+      (typeof title !== "string" || !title.trim())) ||
+    (Object.prototype.hasOwnProperty.call(payload, "description") &&
+      (typeof description !== "string" || !description.trim())) ||
+    (Object.prototype.hasOwnProperty.call(payload, "category") &&
+      (typeof category !== "string" || !category.trim())) ||
+    (Object.prototype.hasOwnProperty.call(payload, "date") &&
+      (typeof date !== "string" || Number.isNaN(Date.parse(date)))) ||
+    (Object.prototype.hasOwnProperty.call(payload, "location") &&
+      (typeof location !== "string" || !location.trim())) ||
+    (Object.prototype.hasOwnProperty.call(payload, "total_seats") &&
+      (typeof total_seats !== "number" ||
+        !Number.isInteger(total_seats) ||
+        total_seats <= 0)) ||
+    (Object.prototype.hasOwnProperty.call(payload, "price") &&
+      (typeof price !== "number" ||
+        !Number.isFinite(price) ||
+        price < 0 ||
+        Number(price.toFixed(2)) !== price))
+  ) {
+    res.status(400).json({
+      success: false,
+      message: "Please provide valid event details",
+    });
+    return;
+  }
+
+  const cleanPayload = {
+    ...payload,
+    ...(typeof title === "string" ? { title: title.trim() } : {}),
+    ...(typeof description === "string"
+      ? { description: description.trim() }
+      : {}),
+    ...(typeof category === "string" ? { category: category.trim() } : {}),
+    ...(typeof location === "string" ? { location: location.trim() } : {}),
+  };
+
+  try {
+    const result = await eventService.updateEventInDB(
+      eventId,
+      res.locals.userId,
+      cleanPayload,
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Event updated successfully",
+      data: result,
+    });
+  } catch (error) {
+    if (error instanceof EventUpdateError) {
+      res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+      return;
+    }
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to update event",
+    });
+  }
+};
+
 export const eventController = {
   createEvent,
   getAllEvents,
+  updateEvent,
 };
