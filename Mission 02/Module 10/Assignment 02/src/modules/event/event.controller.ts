@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { EventUpdateError, eventService } from "./event.service";
+import { EventServiceError, eventService } from "./event.service";
 
 const createEvent = async (req: Request, res: Response) => {
   try {
@@ -194,7 +194,7 @@ const updateEvent = async (req: Request, res: Response) => {
       data: result,
     });
   } catch (error) {
-    if (error instanceof EventUpdateError) {
+    if (error instanceof EventServiceError) {
       res.status(error.statusCode).json({
         success: false,
         message: error.message,
@@ -209,8 +209,44 @@ const updateEvent = async (req: Request, res: Response) => {
   }
 };
 
+const deleteEvent = async (req: Request, res: Response) => {
+  const eventId = Number(req.params.id);
+
+  if (!Number.isInteger(eventId) || eventId <= 0) {
+    res.status(400).json({
+      success: false,
+      message: "Please provide a valid event ID",
+    });
+    return;
+  }
+
+  try {
+    await eventService.deleteEventFromDB(eventId, res.locals.userId);
+
+    res.status(200).json({
+      success: true,
+      message: "Event deleted successfully",
+      data: null,
+    });
+  } catch (error) {
+    if (error instanceof EventServiceError) {
+      res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+      return;
+    }
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to delete event",
+    });
+  }
+};
+
 export const eventController = {
   createEvent,
   getAllEvents,
   updateEvent,
+  deleteEvent,
 };

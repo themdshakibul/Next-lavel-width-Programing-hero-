@@ -1,13 +1,13 @@
 import { pool } from "../../db";
 import type { TEventCreate, TEventUpdate } from "./event.interface";
 
-export class EventUpdateError extends Error {
+export class EventServiceError extends Error {
   constructor(
     public statusCode: 400 | 403 | 404,
     message: string,
   ) {
     super(message);
-    this.name = "EventUpdateError";
+    this.name = "EventServiceError";
   }
 }
 
@@ -85,11 +85,11 @@ const updateEventInDB = async (
     );
 
     if (eventResult.rowCount === 0) {
-      throw new EventUpdateError(404, "Event not found");
+      throw new EventServiceError(404, "Event not found");
     }
 
     if (eventResult.rows[0].organizer_id !== organizerId) {
-      throw new EventUpdateError(403, "You are not the organizer of this event");
+      throw new EventServiceError(403, "You are not the organizer of this event");
     }
 
     const fields: Array<keyof TEventUpdate> = [
@@ -129,7 +129,7 @@ const updateEventInDB = async (
       const sold = soldRow.sold;
 
       if (payload.total_seats < sold) {
-        throw new EventUpdateError(
+        throw new EventServiceError(
           400,
           "Total seats cannot be lower than the number of confirmed tickets sold",
         );
@@ -160,8 +160,65 @@ const updateEventInDB = async (
   }
 };
 
+const deleteEventFromDB = async (eventId: number, organizerId: number) => {
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const eventResult = await client.query(
+      `SELECT id, organizer_id FROM events WHERE id = $1 FOR UPDATE`,
+      [eventId],
+    );
+
+    if (eventResult.rowCount === 0) {
+      throw new EventServiceError(404, "Event not found");
+    }
+
+    if (eventResult.rows[0].organizer_id !== organizerId) {
+      throw new EventServiceError(403, "You are not the organizer of this event");
+    }
+
+    const bookingResult = await client.query<{
+      has_confirmed_bookings: boolean;
+    }>(
+      `
+        SELECT EXISTS (
+          SELECT 1
+          FROM bookings
+          WHERE event_id = $1 AND status = 'confirmed'
+        ) AS has_confirmed_bookings
+      `,
+      [eventId],
+    );
+    const bookingRow = bookingResult.rows[0];
+
+    if (!bookingRow) {
+      throw new Error("Failed to check event bookings");
+    }
+
+    if (bookingRow.has_confirmed_bookings) {
+      throw new EventServiceError(
+        400,
+        "Events with confirmed bookings cannot be deleted",
+      );
+    }
+
+    await client.query(`DELETE FROM bookings WHERE event_id = $1`, [eventId]);
+    await client.query(`DELETE FROM events WHERE id = $1`, [eventId]);
+
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
 export const eventService = {
   createEventIntoDB,
   getAllEventsFromDB,
   updateEventInDB,
+  deleteEventFromDB,
 };
