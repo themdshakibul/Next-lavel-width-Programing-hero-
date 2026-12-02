@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { pool } from "../../db";
 import type { Tauth } from "./auth.interface";
 import jwt from "jsonwebtoken";
+import config from "../../config";
 
 const loginUserIntoDB = async (payload: Tauth) => {
   const { email, password } = payload;
@@ -27,16 +28,20 @@ const loginUserIntoDB = async (payload: Tauth) => {
     throw new Error("Access denied!!");
   }
 
+  const { id, name, password: passwords } = user.rows[0];
+
   const jwtPayload = {
-    id: user.rows[0].id,
-    name: user.rows[0].name,
-    password: user.rows[0].password,
+    id: id,
+    name: name,
+    password: passwords,
   };
 
-  //   const accessToken = await jwt.sign();
+  const accessToken = await jwt.sign(jwtPayload, config.accessToken, {
+    expiresIn: "1d",
+  });
 
   delete user.rows[0].password;
-  return user;
+  return { accessToken, user: user.rows[0] };
 };
 
 export const authService = {

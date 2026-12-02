@@ -7,8 +7,8 @@ const loginUser = async (req: Request, res: Response) => {
 
     res.status(200).json({
       success: true,
-      message: "Login successfull!!",
-      data: result.rows[0],
+      message: "User Login successfull!!",
+      data: result,
     });
   } catch (error: any) {
     res.status(500).json({
