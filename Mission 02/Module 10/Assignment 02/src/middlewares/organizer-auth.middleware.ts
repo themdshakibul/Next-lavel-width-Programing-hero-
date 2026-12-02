@@ -3,11 +3,10 @@ import jwt, { type JwtPayload } from "jsonwebtoken";
 import { pool } from "../db";
 import config from "../config";
 
-export const organizerAuth = async (
+const verifyAuthenticatedUser = async (
   req: Request,
   res: Response,
-  next: NextFunction,
-) => {
+): Promise<boolean> => {
   const authorization = req.get("authorization")?.trim();
   const token = authorization?.replace(/^Bearer\s+/i, "");
 
@@ -16,7 +15,7 @@ export const organizerAuth = async (
       success: false,
       message: "Authentication required",
     });
-    return;
+    return false;
   }
 
   let decoded: string | JwtPayload;
@@ -27,7 +26,7 @@ export const organizerAuth = async (
       success: false,
       message: "Invalid or expired token",
     });
-    return;
+    return false;
   }
 
   if (
@@ -41,7 +40,7 @@ export const organizerAuth = async (
       success: false,
       message: "Invalid or expired token",
     });
-    return;
+    return false;
   }
 
   try {
@@ -55,23 +54,47 @@ export const organizerAuth = async (
         success: false,
         message: "Invalid or expired token",
       });
-      return;
-    }
-
-    if (userResult.rows[0].role !== "organizer") {
-      res.status(403).json({
-        success: false,
-        message: "Only organizers can update events",
-      });
-      return;
+      return false;
     }
 
     res.locals.userId = decoded.id;
-    next();
+    res.locals.userRole = userResult.rows[0].role;
+    return true;
   } catch {
     res.status(500).json({
       success: false,
       message: "Failed to authenticate user",
     });
+    return false;
   }
+};
+
+export const authenticate = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  if (await verifyAuthenticatedUser(req, res)) {
+    next();
+  }
+};
+
+export const organizerAuth = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  if (!(await verifyAuthenticatedUser(req, res))) {
+    return;
+  }
+
+  if (res.locals.userRole !== "organizer") {
+    res.status(403).json({
+      success: false,
+      message: "Only organizers can update events",
+    });
+    return;
+  }
+
+  next();
 };
