@@ -54,14 +54,14 @@ const createBookingInDB = async (
 
     const bookingResult = await client.query(
       `
-        INSERT INTO bookings (
-          attendee_id,
+      INSERT INTO bookings (
           event_id,
+          attendee_id,
           tickets_booked,
           total_price,
           status
         )
-        SELECT $1, id, $2, price * $2, 'confirmed'
+        SELECT $1, id, $2, price * ($2::integer)::numeric, 'confirmed'
         FROM events
         WHERE id = $3
         RETURNING *
